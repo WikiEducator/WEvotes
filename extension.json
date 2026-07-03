@@ -1,0 +1,31 @@
+{
+	"name": "WEvotes",
+	"version": "2.0.0",
+	"author": [
+		"Jim Tittsler"
+	],
+	"url": "http://WikiEducator.org/Extension:WEvotes",
+	"description": "add API calls for voting on scenario planning items in a page",
+	"license-name": "GPL-2.0",
+	"type": "parserhook",
+	"AutoloadClasses": {
+		"APIWEvotes": "WEvotes.php",
+		"WEvotesHooks": "WEvotes.php"
+	},
+	"APIModules": {
+		"wevotes": "APIWEvotes"
+	},
+	"ResourceModules": {
+		"ext.WEvotes": {
+			"scripts": [ "WEvotes.js" ],
+			"dependencies": [ "mediawiki.api", "mediawiki.api.edit" ],
+			"localBasePath": "",
+			"remoteExtPath": "WEvotes"
+		}
+	},
+	"Hooks": {
+		"ParserAfterTidy": "WEvotesHooks::onParserAfterTidy",
+		"LoadExtensionSchemaUpdates": "WEvotesHooks::onLoadExtensionSchemaUpdates"
+	},
+	"manifest_version": 2
+}

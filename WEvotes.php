@@ -1,45 +1,14 @@
 <?php
 # ex: tabstop=8 shiftwidth=8 noexpandtab
 /**
-* @package MediaWiki
-* @subpackage WEvotes
-* @author Jim Tittsler <jimt@oer.me>
-* @licence GPL2
-*/
-
-define( 'WEVOTES_VERSION', '2.0.0' );
+ * @package MediaWiki
+ * @subpackage WEvotes
+ * @author Jim Tittsler <jimt@oer.me>
+ * @licence GPL2
+ */
 
 if ( !defined( 'MEDIAWIKI' ) ) {
 	die( "This file is an extension to the MediaWiki software and cannot be used standalone.\n" );
-}
-
-$wgExtensionCredits['parserhook'][] = array(
-	'path'           => __FILE__,
-	'name'           => 'WEvotes',
-	'version'        =>  WEVOTES_VERSION,
-	'url'            => 'http://WikiEducator.org/Extension:WEvotes',
-	'author'         => '[http://WikiEducator.org/User:JimTittsler Jim Tittsler]',
-	'description'    => 'add API calls for voting on scenario planning items in a page',
-);
-
-$wgAPIModules['wevotes'] = 'APIWEvotes';
-$wgHooks['LoadExtensionSchemaUpdates'][] = 'WEvotesHooks::onLoadExtensionSchemaUpdates';
-
-$wgResourceModules['ext.WEvotes'] = array(
-	'scripts'       => array( 'WEvotes.js' ),
-	'dependencies'  => array( 'mediawiki.api', 'mediawiki.api.edit' ),
-	'localBasePath' => __DIR__,
-	'remoteExtPath' => 'WEvotes',
-);
-
-$wgHooks['ParserAfterTidy'][] = 'fnWEvotesParserAfterTidy';
-
-function fnWEvotesParserAfterTidy( &$parser, &$text ) {
-	if ( strpos( $text, 'wevote' ) === false ) {
-		return true;
-	}
-	$parser->getOutput()->addModules( 'ext.WEvotes' );
-	return true;
 }
 
 class WEvotesHooks {
@@ -60,6 +29,14 @@ class WEvotesHooks {
 		}
 		return true;
 	}
+
+	public static function onParserAfterTidy( &$parser, &$text ) {
+		if ( strpos( $text, 'wevote' ) === false ) {
+			return true;
+		}
+		$parser->getOutput()->addModules( 'ext.WEvotes' );
+		return true;
+	}
 }
 
 class APIWEvotes extends ApiQueryBase {
@@ -73,11 +50,11 @@ class APIWEvotes extends ApiQueryBase {
 		$mode = isset( $params['mode'] ) ? $params['mode'] : 'vote';
 
 		if ( !isset( $params['pid'] ) ) {
-			$this->dieUsage( 'pid argument not supplied', 'missingpid' );
+			$this->dieWithError( new RawMessage( 'pid argument not supplied' ), 'missingpid' );
 		}
 		$pid = preg_replace( '/[^-_.a-z0-9]/i', '', $params['pid'] );
 		if ( ( $pid <> $params['pid'] ) || ( strlen( $pid ) == 0 ) ) {
-			$this->dieUsage( 'invalid pid argument', 'invalidpid' );
+			$this->dieWithError( new RawMessage( 'invalid pid argument' ), 'invalidpid' );
 		}
 
 		if ( $mode === 'get' ) {
@@ -125,26 +102,26 @@ class APIWEvotes extends ApiQueryBase {
 		// Otherwise: mode === 'vote' (write vote)
 		$user = $wgUser->getId();
 		if ( $user <= 0 ) {
-			$this->dieUsage( 'must be logged in to vote', 'notloggedin' );
+			$this->dieWithError( new RawMessage( 'must be logged in to vote' ), 'notloggedin' );
 		}
 
 		if ( !isset( $params['vid'] ) ) {
-			$this->dieUsage( 'vid argument not supplied', 'missingvid' );
+			$this->dieWithError( new RawMessage( 'vid argument not supplied' ), 'missingvid' );
 		}
 		$vid = preg_replace( '/[^-_.a-z0-9]/i', '', $params['vid'] );
 		if ( ( $vid <> $params['vid'] ) || ( strlen( $vid ) == 0 ) ) {
-			$this->dieUsage( 'invalid vid argument', 'invalidvid' );
+			$this->dieWithError( new RawMessage( 'invalid vid argument' ), 'invalidvid' );
 		}
 
 		if ( !isset( $params['vote'] ) ) {
-			$this->dieUsage( 'vote argument not supplied', 'missingvote' );
+			$this->dieWithError( new RawMessage( 'vote argument not supplied' ), 'missingvote' );
 		}
 		if ( !in_array( intval( $params['vote'] ), array( -1, 0, 1 ) ) ) {
-			$this->dieUsage( 'bad vote value', 'badvote' );
+			$this->dieWithError( new RawMessage( 'bad vote value' ), 'badvote' );
 		}
 
 		if ( !isset( $params['page'] ) ) {
-			$this->dieUsage( 'page argument not supplied', 'missingpage' );
+			$this->dieWithError( new RawMessage( 'page argument not supplied' ), 'missingpage' );
 		}
 
 		list( $usec, $ts ) = explode( ' ', microtime() );

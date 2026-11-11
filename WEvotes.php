@@ -4,7 +4,7 @@
  * @package MediaWiki
  * @subpackage WEvotes
  * @author Jim Tittsler <jimt@oer.me>
- * @licence GPL2
+ * @licence GPL-2.0-or-later
  */
 
 if ( !defined( 'MEDIAWIKI' ) ) {
@@ -39,13 +39,16 @@ class WEvotesHooks {
 	}
 }
 
-class APIWEvotes extends ApiQueryBase {
-	public function __construct( $query, $moduleName ) {
-		parent :: __construct( $query, $moduleName, 'vo' );
+class APIWEvotes extends ApiBase {
+	/** Width of the wev_pid and wev_vid columns */
+	const MAX_ID_LENGTH = 64;
+
+	public function __construct( $mainModule, $moduleName ) {
+		parent :: __construct( $mainModule, $moduleName, 'vo' );
 	}
 
 	public function execute() {
-		global $wgUser;
+		$user = $this->getUser();
 		$params = $this->extractRequestParams();
 		$mode = isset( $params['mode'] ) ? $params['mode'] : 'vote';
 
@@ -53,12 +56,13 @@ class APIWEvotes extends ApiQueryBase {
 			$this->dieWithError( new RawMessage( 'pid argument not supplied' ), 'missingpid' );
 		}
 		$pid = preg_replace( '/[^-_.a-z0-9]/i', '', $params['pid'] );
-		if ( ( $pid <> $params['pid'] ) || ( strlen( $pid ) == 0 ) ) {
+		if ( ( $pid <> $params['pid'] ) || ( strlen( $pid ) == 0 )
+			|| ( strlen( $pid ) > self::MAX_ID_LENGTH ) ) {
 			$this->dieWithError( new RawMessage( 'invalid pid argument' ), 'invalidpid' );
 		}
 
 		if ( $mode === 'get' ) {
-			$dbr = wfGetDB( DB_SLAVE );
+			$dbr = wfGetDB( DB_REPLICA );
 
 			// Fetch totals grouped by vid
 			$res = $dbr->select(
@@ -75,13 +79,13 @@ class APIWEvotes extends ApiQueryBase {
 
 			// Fetch current user's votes
 			$myVotes = array();
-			if ( $wgUser->isLoggedIn() ) {
+			if ( $user->isRegistered() ) {
 				$resMy = $dbr->select(
 					'wevotes',
 					array( 'wev_vid', 'wev_vote' ),
 					array(
 						'wev_pid' => $pid,
-						'wev_user_name' => $wgUser->getName(),
+						'wev_user_name' => $user->getName(),
 					),
 					__METHOD__
 				);
@@ -100,8 +104,7 @@ class APIWEvotes extends ApiQueryBase {
 		}
 
 		// Otherwise: mode === 'vote' (write vote)
-		$user = $wgUser->getId();
-		if ( $user <= 0 ) {
+		if ( !$user->isRegistered() ) {
 			$this->dieWithError( new RawMessage( 'must be logged in to vote' ), 'notloggedin' );
 		}
 
@@ -109,7 +112,8 @@ class APIWEvotes extends ApiQueryBase {
 			$this->dieWithError( new RawMessage( 'vid argument not supplied' ), 'missingvid' );
 		}
 		$vid = preg_replace( '/[^-_.a-z0-9]/i', '', $params['vid'] );
-		if ( ( $vid <> $params['vid'] ) || ( strlen( $vid ) == 0 ) ) {
+		if ( ( $vid <> $params['vid'] ) || ( strlen( $vid ) == 0 )
+			|| ( strlen( $vid ) > self::MAX_ID_LENGTH ) ) {
 			$this->dieWithError( new RawMessage( 'invalid vid argument' ), 'invalidvid' );
 		}
 
@@ -124,55 +128,71 @@ class APIWEvotes extends ApiQueryBase {
 			$this->dieWithError( new RawMessage( 'page argument not supplied' ), 'missingpage' );
 		}
 
-		list( $usec, $ts ) = explode( ' ', microtime() );
-		$tstamp = date( 'Y-m-d\TH:i:s.000\Z', $ts );
+		// gmdate(), not date(): the value is labelled UTC ('Z')
+		$tstamp = gmdate( 'Y-m-d\TH:i:s.000\Z' );
 
 		$dbw = wfGetDB( DB_MASTER );
-		$userName = $wgUser->getName();
+		$userName = $user->getName();
 
-		$row = $dbw->selectRow(
+		// Insert, or replace this user's earlier vote on the item, in one
+		// statement: a separate select-then-insert lets two near-
+		// simultaneous requests both insert and collide on the primary key.
+		$dbw->upsert(
 			'wevotes',
-			array( 'wev_vote' ),
 			array(
 				'wev_pid' => $pid,
 				'wev_vid' => $vid,
 				'wev_user_name' => $userName,
+				'wev_vote' => intval( $params['vote'] ),
+				'wev_page' => intval( $params['page'] ),
+				'wev_timestamp' => $tstamp,
+			),
+			array( array( 'wev_pid', 'wev_vid', 'wev_user_name' ) ),
+			array(
+				'wev_vote' => intval( $params['vote'] ),
+				'wev_timestamp' => $tstamp,
+				'wev_page' => intval( $params['page'] ),
 			),
 			__METHOD__
 		);
 
-		if ( $row ) {
-			$dbw->update(
-				'wevotes',
-				array(
-					'wev_vote' => intval( $params['vote'] ),
-					'wev_timestamp' => $tstamp,
-					'wev_page' => intval( $params['page'] ),
-				),
-				array(
-					'wev_pid' => $pid,
-					'wev_vid' => $vid,
-					'wev_user_name' => $userName,
-				),
-				__METHOD__
-			);
-		} else {
-			$dbw->insert(
-				'wevotes',
-				array(
-					'wev_pid' => $pid,
-					'wev_vid' => $vid,
-					'wev_user_name' => $userName,
-					'wev_vote' => intval( $params['vote'] ),
-					'wev_page' => intval( $params['page'] ),
-					'wev_timestamp' => $tstamp,
-				),
-				__METHOD__
-			);
-		}
-
 		$result = $this->getResult();
 		$result->addValue( 'vote', $this->getModuleName(), true );
+	}
+
+	/**
+	 * The mode from the request, read directly so it is available to
+	 * needsToken() and isWriteMode(), which run before execute().
+	 */
+	private function getMode() {
+		return $this->getRequest()->getVal( $this->encodeParamName( 'mode' ), 'vote' );
+	}
+
+	/**
+	 * Keep the token parameter unprefixed ('token', not 'votoken'): that
+	 * is what mw.Api's postWithEditToken() sends.
+	 */
+	public function encodeParamName( $paramName ) {
+		if ( $paramName === 'token' ) {
+			return $paramName;
+		}
+		return parent::encodeParamName( $paramName );
+	}
+
+	/**
+	 * Casting a vote needs a CSRF token (and, as a consequence, POST),
+	 * so another site cannot vote on behalf of a logged-in user.
+	 */
+	public function needsToken() {
+		return $this->getMode() === 'get' ? false : 'csrf';
+	}
+
+	/**
+	 * Voting writes to the database: declaring it makes the API refuse
+	 * votes while the wiki is read-only. Fetching totals stays allowed.
+	 */
+	public function isWriteMode() {
+		return $this->getMode() !== 'get';
 	}
 
 	public function getAllowedParams() {

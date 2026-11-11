@@ -126,4 +126,4 @@
         doVote(1, vid, 1);
         return false;
     });
-})(mediaWiki, jQuery);
+})(mw, jQuery);

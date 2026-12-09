@@ -51,7 +51,7 @@ class MigrateWEvotes extends Maintenance {
 		$total = count( $rows );
 		$this->output( "Found $total documents in CouchDB. Starting migration to MariaDB...\n" );
 
-		$dbw = wfGetDB( DB_MASTER );
+		$dbw = $this->getPrimaryDB();
 		$inserted = 0;
 		$updated = 0;
 		$skipped = 0;

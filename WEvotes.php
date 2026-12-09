@@ -11,6 +11,8 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 	die( "This file is an extension to the MediaWiki software and cannot be used standalone.\n" );
 }
 
+use MediaWiki\MediaWikiServices;
+
 class WEvotesHooks {
 	/**
 	 * Register WEvotes database schema updates.
@@ -34,7 +36,7 @@ class WEvotesHooks {
 		if ( strpos( $text, 'wevote' ) === false ) {
 			return true;
 		}
-		$parser->getOutput()->addModules( 'ext.WEvotes' );
+		$parser->getOutput()->addModules( [ 'ext.WEvotes' ] );
 		return true;
 	}
 }
@@ -62,7 +64,7 @@ class APIWEvotes extends ApiBase {
 		}
 
 		if ( $mode === 'get' ) {
-			$dbr = wfGetDB( DB_REPLICA );
+			$dbr = MediaWikiServices::getInstance()->getConnectionProvider()->getReplicaDatabase();
 
 			// Fetch totals grouped by vid
 			$res = $dbr->select(
@@ -131,7 +133,7 @@ class APIWEvotes extends ApiBase {
 		// gmdate(), not date(): the value is labelled UTC ('Z')
 		$tstamp = gmdate( 'Y-m-d\TH:i:s.000\Z' );
 
-		$dbw = wfGetDB( DB_MASTER );
+		$dbw = MediaWikiServices::getInstance()->getConnectionProvider()->getPrimaryDatabase();
 		$userName = $user->getName();
 
 		// Insert, or replace this user's earlier vote on the item, in one
